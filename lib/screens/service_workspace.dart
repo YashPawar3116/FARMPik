@@ -79,7 +79,7 @@ class ServiceWorkspace extends StatelessWidget {
               FilledButton(onPressed: () => launchUrl(uri, mode: LaunchMode.externalApplication),
                 child: Text(tr('Continue','पुढे जा'))),
             ]),
-          ))),
+          )),
       ),
     );
   }
