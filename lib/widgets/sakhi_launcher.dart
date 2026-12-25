@@ -31,8 +31,9 @@ class _SakhiLauncherState extends State<SakhiLauncher> with SingleTickerProvider
           padding: EdgeInsets.only(right: 13, bottom: MediaQuery.paddingOf(context).bottom + 91),
           child: Material(
             color: Colors.transparent,
-            child: Tooltip(
-              message: tr('Talk to Sakhi','सखीशी बोला'),
+            child: Semantics(
+             label: tr('Talk to Sakhi','सखीशी बोला'),
+             button: true,
               child: InkWell(
                 borderRadius: BorderRadius.circular(38),
                 onTap: () {
