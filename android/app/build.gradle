@@ -1,0 +1,30 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.farmpik.mobile'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.farmpik.mobile'
+        minSdk 24
+        targetSdk 35
+        versionCode 3
+        versionName '2.1.0'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets { main { assets.srcDir project.layout.buildDirectory.dir("generated/farmpik-assets") } }
+}
+def generatedAssets=layout.buildDirectory.dir("generated/farmpik-assets")
+tasks.register('prepareFarmpikAssets', Copy) {
+    from rootProject.file('../app')
+    exclude 'config.js'
+    into generatedAssets
+    doLast {
+        def url = System.getenv('PUBLIC_API_URL') ?: ''
+        if (url && !(url ==~ /https:\/\/[A-Za-z0-9.:-]+(\/[A-Za-z0-9._~\/-]*)?/)) throw new GradleException('PUBLIC_API_URL must be a valid HTTPS origin or gateway prefix')
+        generatedAssets.get().file('config.js').asFile.text = 'window.FARMPIK_API_URL = ' + groovy.json.JsonOutput.toJson(url) + ';\n'
+    }
+    outputs.upToDateWhen { false }
+}
+tasks.named('preBuild').configure { dependsOn tasks.named('prepareFarmpikAssets') }
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+}

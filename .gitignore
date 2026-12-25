@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.venv/
+*.db
+*.db-wal
+*.db-shm
+storage/
+.gradle/
+build/
+local.properties
+*.jks
+*.keystore
+*.apk

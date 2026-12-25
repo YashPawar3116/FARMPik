@@ -1,0 +1,8 @@
+.git
+.env
+.venv
+storage
+android
+tests
+docs
+**/__pycache__
