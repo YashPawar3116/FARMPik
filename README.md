@@ -1,22 +1,143 @@
-# FARMPik • Standalone version 2.1
+# FARMPik — Integrated Flutter project (3.0.0)
 
-A single independent agricultural services app for Maharashtra. New bilingual interface, new account and marketplace database and a single Python web service. The original AARTH, SEVA and HyperWeather deployments are **not dependencies**.
+The original FARMPiK Flutter application by Yash and Saee is the app shell.
+The opening artwork, animated water reveal, dashboard artwork, crop illustrations,
+market-comparison and map screens, original supply-chain grid, and transport planner
+are retained. The intro copy is refreshed. Real database-backed services replace the
+old local-only lot, buyer-demand and profile previews.
 
-FARMPik is an independent student project, not an official government application.
+## What's in this source bundle
 
-## What is included
+| Path | Purpose |
+|---|---|
+| lib/ | Original Flutter application and navigation, enhanced intro/dashboard, service workspace, language and Sakhi launcher |
+| assets/, EMOJIS/ | Original app artwork, fonts, crop illustrations |
+| android/ | Original Flutter Android project, now with secure Android WebView workspace, native recognizer and optional female voice fallback |
+| app/ | Bilingual embedded service interface, animated talking Sakhi, voice and lot conversation, browser fallback, copies of your crop and service illustrations |
+| backend/main.py | Unified FastAPI application: authentication, lots, marketplace, buyer demands, offers/reservations, schemes, weather, news and AI |
+| backend/ProfitLoss/, backend/market_compat.py | Original native market calculation engine and compatible API routes |
+| backend/engines/, data/ | SEVA eligibility rules, weather archive, original integrated market engine and data |
+| tests/, test/ | Python, JavaScript and Flutter test suites |
+| Dockerfile, render.yaml | Render backend deployment |
+| .github/workflows/ | Tests and Flutter Android APK build |
+| docs/ | Architecture, setup, original reports and validation notes |
 
-- **Marketplace:** farmer, buyer and FPO accounts; draft lots, publication, availability, photos, buyer requirements, matching, offers, reservation and sale completion (including partial sale).
-- **Market intelligence:** original AARTH MSAMB market rates and transport-cost calculation logic, APMC coordinates, net-return comparison, available historical trend calculation.
-- **Hyperlocal weather:** 498 Gram Panchayat archived forecast records from HyperWeather, with model/source distinction and forecast dates; separate current Open-Meteo forecast by GPS or coordinates. A past model result is never presented as a current model prediction.
-- **Scheme eligibility:** original SEVA rule/eligibility engine and 127 scheme records; advice is indicative, not an official application or approval.
-- **Sakhi:** animated female floating assistant, English and Marathi, voice input, spoken guidance, hands-free option and a guided conversation that creates an actual lot draft after confirmation. A separate publish decision prevents accidental sale listings. Navigation and lot creation work without an LLM. General agricultural questions use a cloud Gemini model (or an optional reachable Ollama instance), with recent conversation context. No model key is embedded in the client.
-- **News:** independent `/api/news` service backed by Google News RSS and linked to Sakhi; original publisher links, source and publication time.
-- Native Android WebView shell with speech, location and camera permissions. A regular browser version is served by the same backend.
+One backend origin, one database and one APK. No dependency on the three formerly
+deployed websites for the core services. New service pages run **inside the Flutter
+app** on Android, not in three separate apps. The original market comparison and
+route-map screens remain native Flutter. On non-Android targets, the new service
+workspace opens in the browser instead. Legacy Flutter profile/listing/buyer preview
+files are retained for reference but no longer linked from the live supply-chain
+grid; the database-backed forms use original artwork with a matching green/cream theme.
 
-## 1. Run locally (Windows)
+## Start here — update your existing Render service
 
-Extract this ZIP into a folder. Open PowerShell in the folder containing this README.
+You do not need to create a second PostgreSQL database or a second web service.
+
+1. Extract this zip. The project root is the directory containing `pubspec.yaml`,
+   `Dockerfile`, `lib`, and `backend`.
+2. Open that folder in VS Code. Do not copy the zip itself into Git.
+3. Safest way to update your **existing** GitHub repo: make a fresh clone in a
+   separate folder. Keep your original local working folder and Git history intact.
+   Example PowerShell commands (replace URL if yours differs):
+
+   ```powershell
+   git clone https://github.com/YashPawar3116/FARMPiK.git FARMPik-Integrated-Repo
+   cd FARMPik-Integrated-Repo
+   git switch -c integrated-v3
+   git rm -r .
+   ```
+
+   The last command removes tracked files **only in this fresh clone/branch**.
+   Copy the entire extracted final project contents into the clone, including
+   hidden files `.github`, `.gitignore`, `.dockerignore` and `.env.example`.
+   Do not copy or replace its existing `.git` directory. In VS Code, check the
+   source-control changes and then:
+
+   ```powershell
+   git add .
+   git status
+   git commit -m "Integrate FARMPik Flutter UI, services and Sakhi"
+   git push -u origin integrated-v3
+   ```
+
+   On GitHub open a pull request from integrated-v3 into main, review and merge.
+   Existing Render service watching main should redeploy the new Dockerfile.
+   If you want direct deployment, after reviewing the branch merge it into main.
+   Do not force push. Do not commit `.env`, database URLs, API keys or keystores.
+4. In Render, open the **existing** FARMPik web service and check its Settings:
+   Branch main, Docker runtime, Root Directory blank (repository root),
+   Dockerfile ./Dockerfile, health check path /api/health. Keep existing region.
+5. Under Environment, retain the existing `DATABASE_URL` (internal PostgreSQL
+   connection URL in the same Render region) and `GEMINI_API_KEY`.
+   Optional configuration is listed below. Do not put any secret in GitHub code.
+   If you previously configured AI_PROVIDER=ollama but now use Gemini, set
+   AI_PROVIDER=gemini. Redeploy latest commit if Render did not start automatically.
+6. Once live, open the Render service HTTPS URL and test:
+   - `https://YOUR-SERVICE.onrender.com/api/health`
+   - `https://YOUR-SERVICE.onrender.com/api/assistant/status`
+   - `https://YOUR-SERVICE.onrender.com/api/assistant/voice/status`
+   - `https://YOUR-SERVICE.onrender.com/?module=assistant&lang=mr`
+   Status endpoints report configuration, not provider connectivity; test a real
+   spoken response after sign-in. Your existing Render database is retained.
+   The free database may have an expiry date; back up or migrate before it expires.
+
+### Environment variables (Render only)
+
+| Key | Value |
+|---|---|
+| DATABASE_URL | Existing Render PostgreSQL internal connection URL |
+| GEMINI_API_KEY | Your existing private Gemini API key |
+| AI_PROVIDER | gemini (optional; auto-selected when key exists) |
+| GEMINI_MODEL | gemini-3.8-flash (optional, default) |
+| SAKHI_TTS_MODEL | gemini-3.8-flash-lite-tts (optional, default) |
+| SAKHI_TTS_VOICE | Kore (optional, default; use a female voice) |
+
+The dedicated speech endpoint uses the provider's stateless Interactions API,
+a named voice, and a Marathi/Indian English style cue. It never uses a random
+default male voice. On Android, the fallback chooses only a known named or
+female-labelled voice in the selected language. If none is available it shows
+the response as text with a retry button. Gemini availability depends on your API
+key, quota, region and network. Voice and AI quotas are configurable in
+`.env.example`. The AI sends advisory/speech text to the provider; no API key or
+database credentials are sent to the app. Guest navigation and the deterministic
+lot wizard do not need an LLM; signed-in cloud voice and open-ended advisory
+require Gemini (or a configured alternative for advisory). 
+
+## Build the app using GitHub (recommended)
+
+After backend deployment succeeds:
+
+1. Open the repository on GitHub → **Actions**.
+2. Select **Build FARMPik Flutter APK** → **Run workflow** (main branch).
+3. Set backend_url to your exact Render HTTPS origin (e.g.
+   `https://farmpik.onrender.com`, no `/api` path). If you leave it blank, it
+   uses the repository variable PUBLIC_API_URL, or the original default URL.
+4. Run the workflow. It installs Flutter, restores the original project's
+   package dependencies, runs selected Flutter tests, and builds an Android APK.
+5. When successful, open the workflow run, download **FARMPik-Android** under
+   Artifacts, extract the artifact zip, and install app-debug.apk on Android.
+   This is a test/debug build. A Play Store release needs your own signed
+   release keystore; do not commit it. The Android package ID remains
+   com.farmpik.app; installation over an older APK requires the same signing key.
+
+### Build in VS Code instead
+
+Use a Flutter SDK compatible with the original lockfile: Flutter >=3.47.0
+and Dart >=3.13.7, Java 17, Android SDK. Open the root directory, then:
+
+```powershell
+flutter doctor
+flutter pub get
+flutter test
+flutter build apk --debug --dart-define=FARMPik_API_URL=https://farmpik.onrender.com
+```
+
+Replace the URL with the actual live origin. The output is
+`build/app/outputs/flutter-apk/app-debug.apk`. For USB testing:
+`flutter run --dart-define=FARMPik_API_URL=https://farmpik.onrender.com`.
+
+## Local backend testing in VS Code
 
 ```powershell
 py -3.12 -m venv .venv
@@ -24,101 +145,56 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8080
 ```
 
-Open http://127.0.0.1:8080 and create an account. No external account service, old API URLs or database credentials are needed locally. The SQLite database is created under `storage/`. API documentation: http://127.0.0.1:8080/docs.
-
-Linux/macOS:
-
-```bash
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8080
-```
-
-## 2. Push to GitHub
-
-Create a new **empty** GitHub repository named FARMPik (do not initialize with a README, license or gitignore). Then, in the extracted project folder:
-
-```bash
-git init
-git add .
-git commit -m "FARMPik v2.1 with Sakhi advisory AI"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/FARMPik.git
-git push -u origin main
-```
-
-Replace YOUR_USERNAME with your own GitHub username. The Test FARMPik workflow runs automatically on push and pull requests.
-
-## 3. Deploy the single backend
-
-Create a new Render Web Service from the GitHub repository. Choose Docker runtime and the repository root. The Dockerfile installs dependencies, creates the database schema on startup, serves the API and hosts the web interface.
-
-- Health check path: `/api/health`
-- No previous AARTH, SEVA or HyperWeather URL is needed.
-- For persistent shared users and lots, create or connect a PostgreSQL database and set the service environment variable `DATABASE_URL` to its private connection URL. SQLite can alternatively use a properly mounted persistent disk with `DATABASE_PATH`. An ephemeral deploy filesystem is only suitable for testing.
-- `render.yaml` is also provided for a Blueprint; supply DATABASE_URL when using that route.
-- Wait for a healthy service. Open the generated HTTPS URL in your browser; it is also your web edition. Open `/api/health` at that URL and confirm status is ok.
-
-You need not create a separate Vercel frontend. The real multi-user Android app needs this one deployed HTTPS endpoint to synchronize accounts, lots, offers, news and forecasts.
-
-## 4. Build the Android APK on GitHub
-
-1. Open the FARMPik GitHub repository → Actions.
-2. Select **Build FARMPik Android APK** → Run workflow.
-3. Enter the actual deployed FARMPik HTTPS URL in the backend_url field, or configure repository Settings → Secrets and variables → Actions → Variables → `PUBLIC_API_URL`.
-4. Run workflow and open the completed run.
-5. Under Artifacts, download **FARMPik-Android**, unzip it and install app-debug.apk on your Android device.
-6. On first use, grant microphone/location/camera only when you want those functions.
-
-This is a debug build for testing and demonstration, not a Play Store release. A phone may ask for permission to install from the file manager. If an earlier FARMPik APK has a different signing key, uninstall the old app before installing (local old session data will be lost). For a public release, configure signing and Android App Bundle builds separately.
-
-Local Android build: install JDK 17 and Android SDK platform 36, set PUBLIC_API_URL to the deployed HTTPS origin, then from android/ execute `./gradlew assembleDebug` (Windows: `gradlew.bat assembleDebug`).
-
-## 5. Enable Sakhi's agricultural conversational AI
-
-The recommended path is hosted Gemini: no additional Render service or Ollama installation is needed.
-
-1. Obtain an API key from [Google AI Studio](https://aistudio.google.com/apikey). Check current API pricing and quotas for your account before enabling it.
-2. On the **existing new FARMPik backend** in Render, open Environment and add:
-
-| Variable | Value |
-|---|---|
-| GEMINI_API_KEY | Your own API key (secret; never paste it in GitHub or the Android source) |
-| AI_PROVIDER | gemini (optional; automatically selected when the key is present) |
-| GEMINI_MODEL | gemini-3.8-flash (optional; the default; another compatible model may be selected) |
-
-3. Redeploy the service. Open your FARMPik HTTPS URL followed by /api/assistant/status. It should return {"advisory_configured":true,"provider":"gemini"}. This is a **configuration check**, not proof that the credential works.
-4. Sign in as a farmer, open Sakhi, and ask “How should I store onions after harvest?” or “कांद्याची साठवणूक कशी करावी?”. Ask a follow-up without naming the crop again. Then ask “today's market prices” or “कृषी बातम्या” and verify it opens the real service rather than producing invented values. Ask “create a lot” and confirm that the existing verbal draft workflow still operates.
-5. On success, rebuild the Android APK from GitHub Actions. No model key goes into the APK.
-
-The backend uses the Gemini generateContent endpoint directly, documented at https://ai.google.dev/api/generate-content. The default model code follows the stable Flash model page at https://aistudio.google.com/docs/models/gemini-3.8-flash. Model availability and quotas depend on your account; select a supported model if needed.
-
-### Local development (PowerShell)
-
-Set your key in the shell before starting the server, without committing it:
+Open http://127.0.0.1:8080 in your PC browser. Local testing uses SQLite when
+DATABASE_URL is absent. For Android build, use deployed HTTPS backend, not PC localhost.
+To run backend/JS tests:
 
 ```powershell
-$env:GEMINI_API_KEY = Read-Host -Prompt "Enter your Gemini API key"
-$env:AI_PROVIDER = "gemini"
-.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8080
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+node --check app/app.js
+node tests/numbers.test.mjs
+node tests/intent.test.mjs
+node tests/voice-selection.test.mjs
+node tests/lot-conversation.test.mjs
 ```
 
-Local alternative: install Ollama, download a suitable model, and set AI_PROVIDER=ollama, OLLAMA_URL to a private reachable Ollama server, and OLLAMA_MODEL to its model name (default qwen3:8b). A hosted FARMPik service cannot access your laptop's localhost. Use a trusted private connection. This alternative does not use the Gemini key.
+## Farmer walkthrough
 
-### Safety, privacy and model usage
+1. Open the refreshed intro and choose English or Marathi. Tap Get Started.
+2. Native Home / Markets / Supply Chain / More retain your original design.
+3. Open a farmer, buyer or FPO account. Sign in once inside the service workspace.
+4. Tap the floating sari-clad Sakhi portrait on the right. Tap the microphone.
+   On Android, grant microphone permission and install/enable a speech-recognition
+   service that supports Marathi. For full voice conversation, turn Hands-free on.
+5. Ask "मला लॉट तयार करायचा आहे" or "Create a crop lot". Sakhi collects
+   each field, repeats the details and requests explicit draft confirmation.
+   After draft creation she separately asks whether to publish now. No listing is
+   visible to buyers until publication is explicitly confirmed.
+6. Try "आजच्या कृषी बातम्या सांगा", "हवामान दाखवा", "योजना दाखवा", or
+   "Show market prices". Open-ended farm advisory is enabled when AI is configured.
+7. Use the original market comparison and route-map screens in the Markets tab.
+   The integrated market-trend, scheme, weather and marketplace pages are also available.
 
-General advisory questions require sign-in. Per-account and app-wide daily attempt caps default to 20 and 200 respectively (India calendar day), including failed provider requests. Set AI_DAILY_USER_LIMIT and AI_DAILY_GLOBAL_LIMIT on the server if appropriate. Caps are not a guarantee of zero cost; enforce provider billing limits as well. The shared database stores request counters, not conversation transcripts. Recent advisory turns are held in browser/app memory and included in the provider request; they clear on account switch or New chat. The application does not send account details, location, lots or photos automatically to the advisory model. Avoid entering sensitive personal or financial details. The provider's own data policy applies.
+## Important scope and validation
 
-Sakhi gives general guidance and cannot confirm personal eligibility, offer exact live figures, diagnose crop diseases conclusively or give verified chemical dosages. Use original data services and local agricultural extension advice. News comes from /api/news, not the language model. New lots still require explicit draft confirmation, and publication stays separate. If model configuration, connectivity or quota fails, the independent FARMPik actions remain available.
-
-## 6. Test the farmer and buyer workflow
-
-1. Register as a farmer, complete your profile, create a lot manually or via Sakhi.
-2. Save a draft, review it, optionally attach a photo, then publish.
-3. Register a different account as buyer (sign out first or use a separate device/browser). Post a requirement and make an offer on the published lot.
-4. Sign back in as farmer, check matching demands and accept the offer.
-5. Complete the sale. If quantity is partial, the remainder becomes available again.
-6. Tap the Marathi language toggle and Sakhi microphone. Try “Create a lot” or “मला कांदा विकायचा आहे”. Confirm verbally or with the button. Speak separate answers as prompted.
-7. Try “Show agricultural news”, “हवामान दाखवा”, “शेतकरी योजना” and market prices.
-
-More details: [Architecture and limitations](docs/ARCHITECTURE.md).
+- Original market comparison uses live MSAMB and route data when available, and
+  a separate integrated market-trend service. Source availability is not guaranteed.
+- The included GP model dataset contains archived forecasts, not regenerated
+  real-time model output. Current GPS weather is from Open-Meteo and explicitly
+  labelled as uncorrected. No trained live downscaling model was included in the
+  supplied project, so it is not presented as a live model.
+- Scheme matching is preliminary eligibility, not official approval;
+  live agriculture news uses a separate RSS-backed API.
+- Accounts, lots, offers, reservations and sale statuses are real database
+  records. Transport is the original local planning/quote preview; there are no
+  live carrier bookings, vehicle verification, trip tracking, or payment transfers.
+- English and Marathi are implemented in the intro, native shell, embedded service
+  pages and Sakhi. Some original detailed native market/transport screens and
+  source-provided scheme/news information remain English or source-language.
+- Android is the target for the embedded workspace; other native platforms open
+  it in a browser and are not release-tested.
+- Automated Python/JavaScript checks have been run; provider calls are mocked
+  in automated tests. The Flutter SDK, Android SDK, live Gemini key and usable
+  browser binary were not available in the build environment. Therefore the
+  compiled APK, device microphone, actual audio sound and screen layout must
+  be checked on a phone after building. See docs/VALIDATION.md.

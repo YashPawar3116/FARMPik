@@ -17,4 +17,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --check app/app.js && node tests/numbers.test.mjs && node tests/intent.test.mjs
+      - run: node --check app/app.js && node tests/numbers.test.mjs && node tests/intent.test.mjs && node tests/voice-selection.test.mjs && node tests/lot-conversation.test.mjs

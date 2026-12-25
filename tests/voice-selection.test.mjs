@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {chooseFemaleVoice} from '../app/voice-selection.js';
+const mr={name:'Marathi Female',lang:'mr-IN',localService:true};
+const en={name:'Microsoft Neerja Online',lang:'en-IN',localService:false};
+const male={name:'Marathi Male',lang:'mr-IN'};
+const unknown={name:'Google mr-in-x-mrl',lang:'mr-IN'};
+const us={name:'Samantha',lang:'en-US',localService:true};
+assert.equal(chooseFemaleVoice([male,unknown,mr,en],'mr'),mr);
+assert.equal(chooseFemaleVoice([male,unknown,en],'mr'),null);
+assert.equal(chooseFemaleVoice([us,en],'en'),en);
+assert.equal(chooseFemaleVoice([us],'en'),us);
+assert.equal(chooseFemaleVoice([male],'mr'),null);
+assert.equal(chooseFemaleVoice([],'en'),null);
+console.log('6 female voice fallback selection checks passed');

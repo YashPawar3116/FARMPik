@@ -16,7 +16,7 @@ from .catalog import ROOT,CROPS,CROP_MAP,WEATHER,GP,SCHEME_MAP
 from .matching import match,kg
 from .engines.schemes.adapter import evaluate_profile
 from .news import get_news
-from . import assistant_ai
+from . import assistant_ai, voice
 
 log=logging.getLogger("farmpik")
 def uid():return uuid.uuid4().hex
@@ -30,7 +30,7 @@ def today():return datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat()
 @asynccontextmanager
 async def lifespan(app):
     db.init();yield
-app=FastAPI(title="FARMPik",version="2.1.0",lifespan=lifespan)
+app=FastAPI(title="FARMPik",version="3.0.0",lifespan=lifespan)
 app.add_middleware(CORSMiddleware,allow_origins=["https://appassets.androidplatform.net","http://localhost:8080","http://127.0.0.1:8080"]+[x.strip() for x in os.getenv("CORS_ORIGINS","").split(",") if x.strip()],allow_methods=["GET","POST","PATCH","DELETE","OPTIONS"],allow_headers=["Authorization","Content-Type"])
 @app.get("/api/health")
 def health():
@@ -384,4 +384,29 @@ async def assistant(p:assistant_ai.Chat,authorization:str=Header(default="")):
         return reply("The AI service is temporarily unavailable. Please try again later; market, weather, schemes, news and lot creation still work.",
             "AI सेवा सध्या उपलब्ध नाही. नंतर पुन्हा प्रयत्न करा; बाजारभाव, हवामान, योजना, बातम्या आणि लॉट तयार करण्याची सेवा सुरू आहे.",mode="unavailable")
 
+@app.get("/api/assistant/voice/status")
+def voice_status():
+    return {"configured":voice.configured(),"model":voice.model_name(),"voice":voice.voice_name(),"languages":["en-IN","mr-IN"]}
+
+@app.post("/api/assistant/voice")
+async def sakhi_voice(p:voice.VoiceRequest,authorization:str=Header(default="")):
+    if not voice.configured():raise HTTPException(503,"Sakhi cloud speech is not configured.")
+    u=None
+    if authorization:
+        try:u=await asyncio.to_thread(auth.user,authorization)
+        except HTTPException:raise HTTPException(401,"Sign in again for voice.")
+    if not u and not voice.is_public(p):
+        raise HTTPException(401,"Sign in for conversational voice.")
+    cached=voice.lookup_public(p)
+    if cached is not None:return Response(cached,media_type="audio/wav",headers={"Cache-Control":"no-store"})
+    try:
+        await asyncio.to_thread(voice.reserve,u["id"] if u else None)
+        audio_bytes=await voice.synthesize(p)
+        voice.save_public(p,audio_bytes)
+        return Response(audio_bytes,media_type="audio/wav",headers={"Cache-Control":"no-store"})
+    except assistant_ai.BudgetExceeded:raise HTTPException(429,"Sakhi voice daily limit reached.")
+    except voice.VoiceUnavailable:raise HTTPException(503,"Sakhi voice is temporarily unavailable.")
+
+from .market_compat import router as native_market_router
+app.include_router(native_market_router)
 app.mount("/",StaticFiles(directory=ROOT/"app",html=True),name="frontend")

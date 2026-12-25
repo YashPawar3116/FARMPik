@@ -3,15 +3,15 @@
 <body>
 <header class="header"><div class="header-in"><button class="brand" data-go="home" aria-label="Home"><span class="mark"><i></i><b></b></span><span><strong>FARMPik</strong><small id="tagline">Farmer services</small></span></button><div class="top-actions"><button id="lang-toggle" aria-label="Change language">मराठी</button><button id="profile-button" data-go="profile" aria-label="Profile">♙</button></div></div></header>
 <div class="identity-strip" id="identity">Independent farmer service platform</div>
-<main id="main"></main>
+<main id="main"><div class="empty" role="status">FARMPik · Connecting / जोडत आहे…</div></main>
 <nav id="nav" aria-label="Main menu"></nav>
 <button id="avatar-button" class="avatar-fab" aria-label="Open Sakhi"><span id="mini-avatar" class="avatar"></span><span class="fab-caption" id="fab-name">Sakhi</span></button>
 <section id="assistant" class="assistant-panel" role="dialog" aria-label="Sakhi assistant" hidden>
  <header><div><strong id="sakhi-name">Sakhi</strong><small id="sakhi-sub">Your agricultural companion</small></div><button id="assistant-close" class="close" aria-label="Minimize">×</button></header>
  <div class="avatar-stage"><span id="large-avatar" class="avatar large"></span><div id="voice-status"></div></div>
  <div id="messages" class="messages" aria-live="polite"></div><div id="chat-actions"></div>
- <div class="assistant-tools"><button id="handsfree" class="handsfree" aria-pressed="false">Hands-free off</button><button id="new-chat" class="handsfree" type="button">New chat</button></div>
- <small id="ai-notice" class="ai-notice">General AI questions may be sent to a model provider. Do not share sensitive details.</small>
+ <div class="assistant-tools"><button id="handsfree" class="handsfree" aria-pressed="false">Hands-free off</button><button id="voice-replay" type="button" class="handsfree" hidden>Repeat voice</button><button id="new-chat" class="handsfree" type="button">New chat</button></div>
+ <small id="ai-notice" class="ai-notice">AI advice and speech text may be sent to a model provider. Do not share sensitive details.</small>
  <form id="chat-form"><button class="mic" type="button" id="mic" aria-label="Speak">🎙</button><input id="chat-text" maxlength="1200" autocomplete="off" placeholder="Speak or type"><button class="mic" aria-label="Send">➤</button></form>
 </section>
 <div id="toast" role="status" hidden></div>

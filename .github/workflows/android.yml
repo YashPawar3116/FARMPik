@@ -1,36 +1,41 @@
-name: Build FARMPik Android APK
+name: Build FARMPik Flutter APK
 on:
   workflow_dispatch:
     inputs:
       backend_url:
-        description: 'Deployed FARMPik HTTPS backend URL (optional if repository variable PUBLIC_API_URL is set)'
+        description: 'Existing FARMPik HTTPS Render URL (optional if PUBLIC_API_URL variable set)'
         required: false
         type: string
 jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      PUBLIC_API_URL: ${{ inputs.backend_url || vars.PUBLIC_API_URL }}
+      PUBLIC_API_URL: ${{ inputs.backend_url || vars.PUBLIC_API_URL || 'https://farmpik.onrender.com' }}
     steps:
       - uses: actions/checkout@v4
       - name: Validate backend URL
         run: |
           if [[ ! "$PUBLIC_API_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$ ]]; then
-            echo "Supply the deployed FARMPik HTTPS origin, e.g. https://your-service.onrender.com"
+            echo "Enter the HTTPS origin shown in Render, without an API path."
             exit 1
           fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build Android debug APK
-        working-directory: android
-        run: chmod +x gradlew && ./gradlew --no-daemon assembleDebug
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter --version
+      - run: flutter pub get
+      - run: flutter test test/api_service_test.dart test/routing_service_test.dart test/integrated_workspace_test.dart
+      - name: Build original Flutter Android app
+        run: |
+          chmod +x android/gradlew
+          flutter build apk --debug --dart-define=FARMPik_API_URL="$PUBLIC_API_URL"
       - uses: actions/upload-artifact@v4
         with:
           name: FARMPik-Android
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
