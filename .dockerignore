@@ -6,3 +6,14 @@ android
 tests
 docs
 **/__pycache__
+EMOJIS
+assets
+lib
+ios
+linux
+macos
+web
+windows
+test
+.dart_tool
+build

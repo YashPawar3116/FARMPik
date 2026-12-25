@@ -1,11 +1,17 @@
 import {numberFromSpeech} from './numbers.js';
 import {isLotIntent} from './assistant-intent.js';
+import {chooseFemaleVoice} from './voice-selection.js';
 const $=s=>document.querySelector(s), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safe=v=>{try{const u=new URL(v);return u.protocol==='https:'?u.href:''}catch{return ''}};
 const base=(window.FARMPIK_API_URL||'').replace(/\/$/,'');
+const entry=new URLSearchParams(location.search);
+const entryLang=entry.get('lang');
+if(entryLang==='en'||entryLang==='mr')localStorage.setItem('fp2_lang',entryLang);
+if(entry.get('embed')==='1')document.body.classList.add('embedded');
 let lang=localStorage.getItem('fp2_lang')==='mr'?'mr':'en',session=null;
 try{session=JSON.parse(localStorage.getItem('fp2_session')||'null')}catch{}
 let cameraStream=null;
+let illustratedCrops=new Set();
 let screen='home',version=0,marketTab='listings',cropList=[],locations=[],selectedGP=null,lotCache=[],imgURLs=[],busy=false,toastTimer;
 const L=(a,b)=>lang==='mr'?b:a, rupee=n=>'₹'+Number(n??0).toLocaleString('en-IN',{maximumFractionDigits:0}), num=n=>n==null?'—':Number(n).toLocaleString('en-IN',{maximumFractionDigits:2});
 const titles={home:['Home','मुख्यपृष्ठ','⌂'],marketplace:['Marketplace','बाजारपेठ','⇄'],market:['Market intelligence','बाजारभाव','▥'],weather:['Weather','हवामान','☀'],schemes:['Schemes','योजना','▣'],news:['Agriculture news','कृषी बातम्या','▧'],lots:['My lots','माझे लॉट','▤'],profile:['Profile','प्रोफाइल','♙'],newlot:['New lot','नवीन लॉट','＋'],offers:['Offers','ऑफर','↔'],requirement:['Buyer demand','खरेदी मागणी','＋']};
@@ -17,12 +23,14 @@ const input=(a,b,n,type='text',extra='',val='',id=n)=>`<div class="field"><label
 const select=(a,b,n,options,val='')=>`<div class="field"><label for="${n}">${L(a,b)}</label><select name="${n}" id="${n}"><option value="">${L('Select','निवडा')}</option>${options.map(([v,en,mr])=>`<option value="${esc(v)}" ${v===val?'selected':''}>${esc(L(en,mr??en))}</option>`).join('')}</select></div>`;
 const btn=(a,b,at='',cls='btn')=>`<button class="${cls}" ${at}>${L(a,b)}</button>`;
 const panel=s=>'<div class="panel">'+s+'</div>';
-const head=(k,a='',b='')=>`<h1>${title(k)}</h1>${a?'<p class="subtitle">'+L(a,b)+'</p>':''}`;
+const brandArt={newlot:'listproduce',marketplace:'findbuyers',market:'market',schemes:'schemes',offers:'trackorders',lots:'listproduce',requirement:'findbuyers',profile:'farmgroups'};
+const head=(k,a='',b='')=>`<section class="service-heading"><div><h1>${title(k)}</h1>${a?'<p class="subtitle">'+L(a,b)+'</p>':''}</div>${brandArt[k]?'<img alt="" src="/brand/'+brandArt[k]+'.webp">':''}</section>`;
 const empty=(a,b)=>'<div class="empty">'+L(a,b)+'</div>';
 const notice=(a,b,kind='notice')=>'<div class="'+kind+'">'+L(a,b)+'</div>';
 const error=e=>'<div class="error" role="alert">'+esc(e.message||e)+'</div>';
 const loading=()=>empty('Loading…','माहिती मिळवत आहे…');
 const optCrops=()=>cropList.map(c=>[c.key,c.en,c.mr]);
+const cropPicker=()=>`<div class="crop-picker span"><h3>${L('Choose your crop','आपले पीक निवडा')}</h3><div class="crop-grid">${['onion','tomato','potato','wheat','rice','maize','sugarcane','grapes','pomegranate','banana','cotton','soybean'].filter(k=>illustratedCrops.has(k)&&cropList.some(c=>c.key===k)).map(k=>`<button type="button" class="crop-chip" data-action="pick-crop" data-value="${k}"><img src="/brand/crops/${k}.webp" alt=""><span>${esc(cropName(k))}</span></button>`).join('')}</div></div>`;
 const unitOptions=[['kg','Kilogram','किलो'],['quintal','Quintal','क्विंटल'],['ton','Tonne','टन']];
 function toast(msg){clearTimeout(toastTimer);$('#toast').textContent=msg;$('#toast').hidden=false;toastTimer=setTimeout(()=>$('#toast').hidden=true,4300)}
 function saveSession(s){const changed=session?.user?.id!==s?.user?.id;session=s;s?localStorage.setItem('fp2_session',JSON.stringify(s)):localStorage.removeItem('fp2_session');if(changed)resetConversation()}
@@ -35,7 +43,7 @@ async function api(path,method='GET',body=null){
 }
 function load(target,promise,render){const current=version;return promise.then(d=>{if(current===version&&$(target))$(target).innerHTML=render(d);return d}).catch(e=>{if(current===version&&$(target))$(target).innerHTML=error(e);return null})}
 function chrome(){
- document.documentElement.lang=lang;$('#tagline').textContent=L('Farmer services','शेतकरी सेवा');$('#lang-toggle').textContent=lang==='en'?'मराठी':'English';$('#identity').textContent=L('Independent agricultural service platform','स्वतंत्र कृषी सेवा व्यासपीठ');$('#fab-name').textContent=L('Sakhi','सखी');$('#sakhi-name').textContent=L('Sakhi','सखी');$('#sakhi-sub').textContent=L('Your farming companion','तुमची शेती सोबती');$('#chat-text').placeholder=L('Speak or type','बोला किंवा लिहा');$('#ai-notice').textContent=L('General AI questions may be sent to a model provider. Do not share passwords, Aadhaar or bank details.','सामान्य AI प्रश्न बाह्य AI सेवेकडे जाऊ शकतात. पासवर्ड, आधार किंवा बँक माहिती देऊ नका.');$('#new-chat').textContent=L('New chat','नवीन संवाद');$('#handsfree').textContent=handsfree?L('Hands-free on','हँड्स-फ्री सुरू'):L('Hands-free off','हँड्स-फ्री बंद');
+ document.documentElement.lang=lang;$('#tagline').textContent=L('Farmer services','शेतकरी सेवा');$('#lang-toggle').textContent=lang==='en'?'मराठी':'English';$('#identity').textContent=L('Independent agricultural service platform','स्वतंत्र कृषी सेवा व्यासपीठ');$('#fab-name').textContent=L('Sakhi','सखी');$('#sakhi-name').textContent=L('Sakhi','सखी');$('#sakhi-sub').textContent=L('Your farming companion','तुमची शेती सोबती');$('#chat-text').placeholder=L('Speak or type','बोला किंवा लिहा');$('#ai-notice').textContent=L('AI advice and speech text may be sent to a model provider. Do not share passwords, Aadhaar or bank details.','AI सल्ला आणि आवाजासाठीचा मजकूर बाह्य AI सेवेकडे जाऊ शकतो. पासवर्ड, आधार किंवा बँक माहिती देऊ नका.');$('#new-chat').textContent=L('New chat','नवीन संवाद');$('#voice-replay').textContent=L('Repeat voice','पुन्हा ऐका');$('#handsfree').textContent=handsfree?L('Hands-free on','हँड्स-फ्री सुरू'):L('Hands-free off','हँड्स-फ्री बंद');
  $('#nav').innerHTML=navIds.map(k=>`<button data-go="${k}" class="${screen===k?'active':''}"><strong>${titles[k][2]}</strong>${title(k)}</button>`).join('');
 }
 function go(k){if(!titles[k])return;cameraStream?.getTracks().forEach(t=>t.stop());cameraStream=null;imgURLs.forEach(URL.revokeObjectURL);imgURLs=[];screen=k;render();window.scrollTo(0,0)}
@@ -43,7 +51,7 @@ let nextAfterLogin=null;
 function requireLogin(k){if(session)return true;nextAfterLogin=k;go('profile');toast(L('Sign in to continue.','पुढे जाण्यासाठी लॉग इन करा.'));return false}
 function service(k,a,b){return `<button class="service" data-go="${k}"><span class="service-icon">${titles[k][2]}</span><strong>${title(k)}</strong><small>${L(a,b)}</small><span class="arrow">→</span></button>`}
 function home(){let u=session?.user;
- return `<div class="welcome"><div><h1>${u?esc(L('Namaskar, ','नमस्कार, ')+u.name):L('Namaskar, farmer!','नमस्कार, शेतकरी मित्रांनो!')}</h1><p>${L('One place for selling produce, crop planning and farmer services.','शेतमाल विक्री, शेती नियोजन आणि शेतकरी सेवांसाठी एकच व्यासपीठ.')}</p>${u?.role==='buyer'?btn('Post buyer demand','खरेदी मागणी नोंदवा','data-go="requirement"'):btn('Create crop lot','शेतमालाचा लॉट तयार करा','data-go="newlot"')}</div><div class="field-art" aria-hidden="true"></div></div>
+ return `<div class="welcome"><div><h1>${u?esc(L('Namaskar, ','नमस्कार, ')+u.name):L('Namaskar, farmer!','नमस्कार, शेतकरी मित्रांनो!')}</h1><p>${L('One place for selling produce, crop planning and farmer services.','शेतमाल विक्री, शेती नियोजन आणि शेतकरी सेवांसाठी एकच व्यासपीठ.')}</p>${u?.role==='buyer'?btn('Post buyer demand','खरेदी मागणी नोंदवा','data-go="requirement"'):btn('Create crop lot','शेतमालाचा लॉट तयार करा','data-go="newlot"')}</div><img class="brand-field" src="/brand/dashboard.webp" alt=""></div>
  <div class="section-title"><h2>${L('Services','सेवा')}</h2></div><div class="services">${service('marketplace','Find buyers and available produce','खरेदीदार व उपलब्ध शेतमाल')}${service('market','Compare mandi rates after transport','वाहतूक खर्चासह बाजारभाव')}${service('weather','Gram Panchayat forecasts','ग्रामपंचायत हवामान अंदाज')}${service('schemes','Check government scheme eligibility','योजना पात्रता तपासा')}${service('news','Recent farming updates','ताज्या कृषी घडामोडी')}${service('lots','Manage your produce lots','शेतमाल लॉट व्यवस्थापन')}</div>
  <div class="section-title"><h2>${L('Latest agriculture news','ताज्या कृषी बातम्या')}</h2>${btn('View all','सर्व पहा','data-go="news"','secondary')}</div>${panel('<div id="home-news">'+loading()+'</div>')}`
 }
@@ -55,10 +63,10 @@ function lotCard(x,mine=false){const u=session?.user;return `<article class="rec
 function lots(){return head('lots','Manage drafts, active lots and reserved produce.','मसुदे, सक्रिय लॉट आणि आरक्षित शेतमाल व्यवस्थापित करा.')+(session&&session.user.role!=='buyer'?btn('Create lot','लॉट तयार करा','data-go="newlot"'):'')+panel('<div id="lots-result">'+(session?loading():empty('Sign in to view lots.','लॉट पाहण्यासाठी लॉग इन करा.')+btn('Sign in','लॉग इन','data-go="profile"'))+'</div>')}
 function newlot(){
  let u=session?.user||{};
- return head('newlot','A new lot is saved as a draft before publishing.','नवीन लॉट प्रकाशित करण्यापूर्वी मसुदा म्हणून जतन होतो.')+panel(`<form id="lot"><div class="form-grid">${select('Crop','पीक','crop',optCrops())}${input('Variety (optional)','वाण (ऐच्छिक)','variety')}${input('Quantity','प्रमाण','quantity','number','required min=".01" step="any"')}${select('Quantity unit','एकक','unit',unitOptions,'quintal')}${input('Expected price (₹/quintal)','अपेक्षित भाव (₹/क्विंटल)','price','number','required min="0" step="any"')}${input('District','जिल्हा','district','text','required',u.district)}${input('Taluka','तालुका','taluka','text','',u.taluka)}${input('Village','गाव','village','text','required',u.village)}${input('Available from','उपलब्ध पासून','from_date','date','required')}${input('Available until','उपलब्ध पर्यंत','until','date','required')}${input('Earliest harvest (days)','काढणी लवकर (दिवस)','harvest_min_days','number','required min="1" max="365"','1')}${input('Latest harvest (days)','काढणी उशिरा (दिवस)','harvest_max_days','number','required min="1" max="365"','1')}${input('Payment needed by (optional)','पैसे मिळण्याची तारीख (ऐच्छिक)','payment_by','date')}${input('Quality grade (optional)','गुणवत्ता श्रेणी (ऐच्छिक)','grade')}${input('Latitude (optional)','अक्षांश (ऐच्छिक)','lat','number','step="any" min="-90" max="90"')}${input('Longitude (optional)','रेखांश (ऐच्छिक)','lon','number','step="any" min="-180" max="180"')}</div>
+ return head('newlot','A new lot is saved as a draft before publishing.','नवीन लॉट प्रकाशित करण्यापूर्वी मसुदा म्हणून जतन होतो.')+panel(`<form id="lot"><div class="form-grid">${cropPicker()}${select('Crop','पीक','crop',optCrops())}${input('Variety (optional)','वाण (ऐच्छिक)','variety')}${input('Quantity','प्रमाण','quantity','number','required min=".01" step="any"')}${select('Quantity unit','एकक','unit',unitOptions,'quintal')}${input('Expected price (₹/quintal)','अपेक्षित भाव (₹/क्विंटल)','price','number','required min="0" step="any"')}${input('District','जिल्हा','district','text','required',u.district)}${input('Taluka','तालुका','taluka','text','',u.taluka)}${input('Village','गाव','village','text','required',u.village)}${input('Available from','उपलब्ध पासून','from_date','date','required')}${input('Available until','उपलब्ध पर्यंत','until','date','required')}${input('Earliest harvest (days)','काढणी लवकर (दिवस)','harvest_min_days','number','required min="1" max="365"','1')}${input('Latest harvest (days)','काढणी उशिरा (दिवस)','harvest_max_days','number','required min="1" max="365"','1')}${input('Payment needed by (optional)','पैसे मिळण्याची तारीख (ऐच्छिक)','payment_by','date')}${input('Quality grade (optional)','गुणवत्ता श्रेणी (ऐच्छिक)','grade')}${input('Latitude (optional)','अक्षांश (ऐच्छिक)','lat','number','step="any" min="-90" max="90"')}${input('Longitude (optional)','रेखांश (ऐच्छिक)','lon','number','step="any" min="-180" max="180"')}</div>
  ${btn('Use GPS','GPS वापरा','type="button" data-action="gps-lot"','secondary')}<label class="check"><input type="checkbox" name="partial">${L('Partial sale allowed','अंशतः विक्री चालेल')}</label>${input('Minimum sale quantity if partial','अंशतः विक्री किमान प्रमाण','min_quantity','number','min=".01" step="any"')}<label class="check"><input type="checkbox" name="negotiable" checked>${L('Price negotiable','भावात तडजोड चालेल')}</label><label class="check"><input type="checkbox" name="aggregate">${L('Open to FPO aggregation','FPO एकत्रीकरण चालेल')}</label><label class="check"><input type="checkbox" required>${L('I confirm the lot details and location.','लॉटची माहिती व ठिकाण मी निश्चित केले आहे.')}</label><div class="actions">${btn('Save draft','मसुदा जतन करा','type="submit"')}${btn('Talk to create lot','बोलून लॉट तयार करा','type="button" data-action="voice-lot"','secondary')}</div><div class="form-result"></div></form>`)
 }
-function requirement(){let u=session?.user||{};return head('requirement','Post what you need to buy.','आपल्याला कोणता शेतमाल खरेदी करायचा आहे ते नोंदवा.')+panel(`<form id="requirement"><div class="form-grid">${select('Crop','पीक','crop',optCrops())}${input('Variety (optional)','वाण (ऐच्छिक)','variety')}${input('Quantity','प्रमाण','quantity','number','required min=".01" step="any"')}${select('Unit','एकक','unit',unitOptions,'quintal')}${input('Budget (₹/quintal)','बजेट (₹/क्विंटल)','price','number','required min="0" step="any"')}${input('Delivery district','वितरण जिल्हा','district','text','required',u.district)}${input('Delivery start','वितरण सुरू','from_date','date','required')}${input('Delivery end','वितरण अंतिम','until','date','required')}${input('Quality grade','गुणवत्ता श्रेणी','grade')}</div><label class="check"><input name="partial" type="checkbox">${L('Partial quantity accepted','अंशतः प्रमाण स्वीकारले जाईल')}</label>${btn('Publish demand','मागणी प्रकाशित करा','type="submit"')}<div class="form-result"></div></form>`)}
+function requirement(){let u=session?.user||{};return head('requirement','Post what you need to buy.','आपल्याला कोणता शेतमाल खरेदी करायचा आहे ते नोंदवा.')+panel(`<form id="requirement"><div class="form-grid">${cropPicker()}${select('Crop','पीक','crop',optCrops())}${input('Variety (optional)','वाण (ऐच्छिक)','variety')}${input('Quantity','प्रमाण','quantity','number','required min=".01" step="any"')}${select('Unit','एकक','unit',unitOptions,'quintal')}${input('Budget (₹/quintal)','बजेट (₹/क्विंटल)','price','number','required min="0" step="any"')}${input('Delivery district','वितरण जिल्हा','district','text','required',u.district)}${input('Delivery start','वितरण सुरू','from_date','date','required')}${input('Delivery end','वितरण अंतिम','until','date','required')}${input('Quality grade','गुणवत्ता श्रेणी','grade')}</div><label class="check"><input name="partial" type="checkbox">${L('Partial quantity accepted','अंशतः प्रमाण स्वीकारले जाईल')}</label>${btn('Publish demand','मागणी प्रकाशित करा','type="submit"')}<div class="form-result"></div></form>`)}
 function reqCard(x){return `<article class="record"><div class="row"><h3>${esc(cropName(x.crop))} · ${num(x.quantity)} ${esc(x.unit)}</h3><span class="pill">${esc(status(x.status))}</span></div><p>${esc(x.district)} · ${rupee(x.price)}/${L('quintal','क्विंटल')}</p><p>${esc(x.from_date)} – ${esc(x.until)}</p>${x.owner===session?.user.id&&x.status==='ACTIVE'?btn('Close demand','मागणी बंद करा',`data-action="close-req" data-id="${x.id}"`,'danger'):''}</article>`}
 function marketplace(){return head('marketplace','Connect farmers, buyers and FPOs.','शेतकरी, खरेदीदार व FPO जोडणी.')+
  `<div class="tabs">${[['listings','Available lots','उपलब्ध लॉट'],['demands','Buyer demands','खरेदी मागण्या'],['offers','Offers','ऑफर']].map(([k,a,b])=>btn(a,b,`data-action="tab" data-tab="${k}"`,'secondary '+(marketTab===k?'active':''))).join('')}</div><div class="actions">${btn('My lots','माझे लॉट','data-go="lots"','secondary')}${session?.user.role!=='farmer'?btn('Post buyer demand','खरेदी मागणी नोंदवा','data-go="requirement"'):btn('Create crop lot','लॉट तयार करा','data-go="newlot"')}</div>${panel('<div id="marketplace-results">'+(session?loading():empty('Sign in to access marketplace.','बाजारपेठेसाठी लॉग इन करा.')+btn('Sign in','लॉग इन','data-go="profile"'))+'</div>')}` }
@@ -119,12 +127,14 @@ document.addEventListener('submit',async e=>{
  }catch(err){if(target)target.innerHTML=error(err);else toast(err.message)}finally{if(b)b.disabled=false}
 });
 document.addEventListener('click',async e=>{
+ const link=e.target.closest('a[target="_blank"]');if(link&&window.FarmVoice&&safe(link.href)){e.preventDefault();try{window.FarmVoice.openExternal(link.href)}catch{}return}
  const a=e.target.closest('[data-go],[data-action]');if(!a)return;
  if(a.dataset.go){const k=a.dataset.go;if(['newlot','requirement'].includes(k)&&!requireLogin(k))return;if(k==='newlot'&&session?.user.role==='buyer'){toast(L('Use a farmer or FPO account to sell.','विक्रीसाठी शेतकरी किंवा FPO खाते वापरा.'));return}if(k==='requirement'&&session?.user.role==='farmer'){toast(L('Use a buyer or FPO account.','खरेदीदार किंवा FPO खाते वापरा.'));return}go(k);return}
  const k=a.dataset.action,id=a.dataset.id; a.disabled=true;
  try{
  switch(k){
  case 'logout':await api('/api/auth/logout','POST').catch(()=>{});saveSession(null);flow=null;go('home');break;
+ case 'pick-crop':{const sel=$('#main #crop');if(sel){sel.value=a.dataset.value;document.querySelectorAll('.crop-chip').forEach(c=>c.classList.toggle('selected',c===a));}break}
  case 'tab':marketTab=a.dataset.tab;render();break;
  case 'gps-market':case 'gps-weather':case 'gps-lot':await fillGPS();break;
  case 'gp-live':if(selectedGP){$('#main #lat').value=selectedGP.lat;$('#main #lon').value=selectedGP.lon;$('#weather-live').requestSubmit()}break;
@@ -141,41 +151,111 @@ document.addEventListener('click',async e=>{
  case 'voice-lot':openAssistant();startLot('');break;
  case 'chat-choice':await handleChat(a.dataset.value);break;
  case 'chat-login':closeAssistant();go('profile');break;
- case 'chat-cancel':flow=null;$('#chat-actions').innerHTML='';respond(L('Cancelled. Nothing was submitted.','रद्द केले. काहीही पाठवले नाही.'));break;
+ case 'chat-cancel':{const saved=!!flow?.publishId;flow=null;$('#chat-actions').innerHTML='';respond(saved?L('Your saved draft is unchanged.','तुमचा जतन केलेला मसुदा तसाच आहे.'):L('Cancelled. Nothing was submitted.','रद्द केले. काहीही पाठवले नाही.'));break}
  }
  }catch(err){toast(err.message)}finally{a.disabled=false}
 });
 const avatarMarkup='<div class="figure"><div class="bun"></div><div class="hair"></div><div class="body"><div class="saree"></div></div><div class="neck"></div><div class="ear"></div><div class="ear right"></div><div class="face"><div class="part"></div><div class="bindi"></div><div class="eye left"></div><div class="eye right"></div><div class="nose"></div><div class="mouth"></div></div><div class="hand"></div></div>';
 document.querySelectorAll('.avatar').forEach(a=>a.innerHTML=avatarMarkup);
 let assistantOpen=false,flow=null,handsfree=false,listening=false,speechGen=0,sr=null,speechTimer;
-let aiHistory=[],aiEpoch=0;
-function resetConversation(){aiEpoch++;aiHistory=[];flow=null;stopSpeech();$('#messages').replaceChildren();$('#chat-actions').replaceChildren();$('#chat-text').value='';}
-function voiceState(state){document.querySelectorAll('.avatar').forEach(a=>{a.classList.toggle('speaking',state==='speaking');a.classList.toggle('listening',state==='listening')});$('#voice-status').textContent=state==='speaking'?L('Speaking…','बोलत आहे…'):state==='listening'?L('Listening…','ऐकत आहे…'):state==='thinking'?L('Finding information…','माहिती शोधत आहे…'):L('Tap the microphone to speak','बोलण्यासाठी मायक्रोफोन दाबा')}
-function bubble(t,who='assistant',links=[]){const m=document.createElement('div');m.className='bubble '+who;m.textContent=t;for(const item of links){if(!safe(item.url))continue;const a=document.createElement('a');a.href=safe(item.url);a.target='_blank';a.rel='noopener noreferrer';a.textContent=item.title;m.append(a)}$('#messages').append(m);$('#messages').scrollTop=$('#messages').scrollHeight}
-function finished(){clearTimeout(speechTimer);voiceState('idle');if(handsfree&&assistantOpen&&!busy&&!listening)setTimeout(()=>{if(handsfree&&assistantOpen&&!busy&&!listening)listen()},450)}
-function stopSpeech(){speechGen++;clearTimeout(speechTimer);try{speechSynthesis.cancel()}catch{}try{window.FarmVoice?.stopSpeaking()}catch{}voiceState('idle')}
-function speak(t){
- stopSpeech();if(!assistantOpen)return;let gen=speechGen;voiceState('speaking');
- if(window.FarmVoice){try{window.FarmVoice.speak(t,lang);speechTimer=setTimeout(()=>{if(gen===speechGen)voiceState('idle')},Math.max(6000,t.length*170));return}catch{}}
- if('speechSynthesis' in window){const msg=new SpeechSynthesisUtterance(t);msg.lang=lang==='mr'?'mr-IN':'en-IN';msg.rate=.98;const voice=speechSynthesis.getVoices().find(x=>x.lang.toLowerCase().startsWith(lang==='mr'?'mr':'en-in'));if(voice)msg.voice=voice;msg.onend=()=>{if(gen===speechGen)finished()};msg.onerror=()=>{if(gen===speechGen)voiceState('idle')};speechSynthesis.speak(msg);speechTimer=setTimeout(()=>{if(gen===speechGen)voiceState('idle')},Math.max(6000,t.length*170));return}
- voiceState('idle');
+let aiHistory=[],aiEpoch=0,speechAbort=null,speechAudio=null,speechUrl=null,voicePending=false;
+let lastSpeech=null,lastBlob=null,nativeGeneration=null,followTimer=null;
+function resetConversation(){aiEpoch++;aiHistory=[];flow=null;stopSpeech();lastSpeech=null;lastBlob=null;$('#voice-replay').hidden=true;$('#messages').replaceChildren();$('#chat-actions').replaceChildren();$('#chat-text').value='';}
+function voiceState(state){
+ document.querySelectorAll('.avatar').forEach(a=>{a.classList.toggle('speaking',state==='speaking');a.classList.toggle('listening',state==='listening')});
+ const labels={speaking:L('Speaking…','बोलत आहे…'),listening:L('Listening…','ऐकत आहे…'),thinking:L('Finding information…','माहिती शोधत आहे…'),preparing:L('Preparing Sakhi’s voice…','सखीचा आवाज तयार होत आहे…'),tap:L('Tap Repeat voice to hear Sakhi.','सखीचा आवाज ऐकण्यासाठी पुन्हा ऐका दाबा.'),unavailable:L('Voice is unavailable. Retry or read the message.','आवाज सध्या उपलब्ध नाही. पुन्हा प्रयत्न करा किंवा संदेश वाचा.')};
+ $('#voice-status').textContent=labels[state]||L('Tap the microphone to speak','बोलण्यासाठी मायक्रोफोन दाबा');
 }
+function bubble(t,who='assistant',links=[]){const m=document.createElement('div');m.className='bubble '+who;m.textContent=t;for(const item of links){if(!safe(item.url))continue;const a=document.createElement('a');a.href=safe(item.url);a.target='_blank';a.rel='noopener noreferrer';a.textContent=item.title;m.append(a)}$('#messages').append(m);$('#messages').scrollTop=$('#messages').scrollHeight}
+function releaseAudio(){
+ if(speechAudio){speechAudio.onplaying=null;speechAudio.onended=null;speechAudio.onerror=null;speechAudio.pause();speechAudio.removeAttribute('src');speechAudio=null}
+ if(speechUrl){URL.revokeObjectURL(speechUrl);speechUrl=null}
+}
+function finished(){
+ clearTimeout(speechTimer);voicePending=false;nativeGeneration=null;releaseAudio();voiceState('idle');
+ if(handsfree&&assistantOpen&&!listening){clearTimeout(followTimer);followTimer=setTimeout(()=>{if(handsfree&&assistantOpen&&!busy&&!voicePending&&!listening)listen()},450)}
+}
+function stopSpeech(){
+ speechGen++;clearTimeout(speechTimer);clearTimeout(followTimer);voicePending=false;nativeGeneration=null;
+ if(speechAbort){speechAbort.abort();speechAbort=null}releaseAudio();
+ try{window.speechSynthesis?.cancel()}catch{}try{window.FarmVoice?.stopSpeaking()}catch{}voiceState('idle');
+}
+function voiceUnavailable(gen){
+ if(gen!==speechGen)return;voicePending=false;nativeGeneration=null;clearTimeout(speechTimer);releaseAudio();voiceState('unavailable');
+}
+function localFemale(text,language,gen){
+ if(gen!==speechGen||!assistantOpen)return;
+ voicePending=false;releaseAudio();
+ // The new native bridge refuses unknown-gender or wrong-language voices.
+ if(window.FarmVoice&&typeof window.FarmVoice.speakFemale==='function'){
+  try{
+   nativeGeneration=String(gen);voiceState('speaking');
+   window.FarmVoice.speakFemale(text,language,nativeGeneration);
+   speechTimer=setTimeout(()=>voiceUnavailable(gen),Math.max(12000,text.length*170));return;
+  }catch{}
+ }
+ if('speechSynthesis' in window){
+  const selected=chooseFemaleVoice(window.speechSynthesis.getVoices(),language);
+  if(selected){
+   try{const utterance=new SpeechSynthesisUtterance(text);
+    utterance.voice=selected;utterance.lang=selected.lang;utterance.rate=.93;
+    utterance.onstart=()=>{if(gen===speechGen)voiceState('speaking')};
+    utterance.onend=()=>{if(gen===speechGen)finished()};utterance.onerror=()=>voiceUnavailable(gen);
+    window.speechSynthesis.speak(utterance);
+    speechTimer=setTimeout(()=>voiceUnavailable(gen),Math.max(12000,text.length*170));return;
+   }catch{}
+  }
+ }
+ voiceUnavailable(gen);
+}
+function playSpeechBlob(blob,gen){
+ if(gen!==speechGen||!assistantOpen)return;
+ voicePending=false;releaseAudio();speechUrl=URL.createObjectURL(blob);
+ const a=new Audio(speechUrl);speechAudio=a;
+ a.onplaying=()=>{if(gen===speechGen){voiceState('speaking');clearTimeout(speechTimer);speechTimer=setTimeout(()=>voiceUnavailable(gen),Math.max(15000,(Number.isFinite(a.duration)?a.duration*1000:150000)+10000))}};
+ a.onended=()=>{if(gen===speechGen)finished()};
+ a.onerror=()=>{if(gen===speechGen){lastBlob=null;releaseAudio();localFemale(lastSpeech.text,lastSpeech.lang,gen)}};
+ // Browser autoplay policies may require a new user tap after the asynchronous request.
+ try{a.play().catch(()=>{if(gen===speechGen){releaseAudio();voiceState('tap')}})}catch{if(gen===speechGen){releaseAudio();voiceState('tap')}}
+}
+async function speak(t,language=lang){
+ stopSpeech();if(!assistantOpen)return;const gen=speechGen;
+ t=String(t??'').trim().slice(0,2500);if(!t)return;
+ lastSpeech={text:t,lang:language};lastBlob=null;$('#voice-replay').hidden=false;
+ voicePending=true;voiceState('preparing');
+ const ctrl=new AbortController();speechAbort=ctrl;
+ const timer=setTimeout(()=>ctrl.abort(),47000);
+ try{
+  const headers={'Content-Type':'application/json'};if(session?.token)headers.Authorization='Bearer '+session.token;
+  const r=await fetch(base+'/api/assistant/voice',{method:'POST',headers,body:JSON.stringify({text:t,lang:language}),signal:ctrl.signal});
+  if(!r.ok||!String(r.headers.get('content-type')).toLowerCase().startsWith('audio/'))throw Error('Voice unavailable');
+  const blob=await r.blob();if(!blob.size)throw Error('Empty audio');
+  if(gen!==speechGen||!assistantOpen)return;
+  lastBlob=blob;playSpeechBlob(blob,gen);
+ }catch(e){if(gen===speechGen&&assistantOpen){localFemale(t,language,gen)}}
+ finally{clearTimeout(timer);if(speechAbort===ctrl)speechAbort=null}
+}
+$('#voice-replay').onclick=()=>{
+ if(!lastSpeech||!assistantOpen||listening)return;
+ if(lastBlob){const blob=lastBlob;stopSpeech();playSpeechBlob(blob,speechGen)}
+ else speak(lastSpeech.text,lastSpeech.lang);
+};
 function respond(t,links=[]){bubble(t,'assistant',links);speak(t)}
 function openAssistant(){assistantOpen=true;$('#assistant').hidden=false;$('#avatar-button').hidden=true;voiceState('idle');if(!$('#messages').children.length){respond(L('Namaskar! I am Sakhi. Ask me about your crop, irrigation, pests or storage. I can also help you create lots, find market prices, weather, schemes and news.','नमस्कार! मी सखी. पीक, सिंचन, कीड किंवा साठवणुकीबद्दल विचारा. लॉट तयार करणे, बाजारभाव, हवामान, योजना आणि बातम्यांसाठीही मी मदत करेन.'));$('#chat-actions').innerHTML=btn('Create lot','लॉट तयार करा','data-action="chat-choice" data-value="create lot"','secondary')+btn('News','बातम्या','data-action="chat-choice" data-value="agriculture news"','secondary')}}
 function closeAssistant(){assistantOpen=false;handsfree=false;$('#handsfree').setAttribute('aria-pressed','false');stopSpeech();try{sr?.abort()}catch{}listening=false;$('#assistant').hidden=true;$('#avatar-button').hidden=false;chrome()}
 $('#avatar-button').onclick=openAssistant;$('#assistant-close').onclick=closeAssistant;$('#new-chat').onclick=()=>{if(busy)return;if(flow&&!confirm(L('Discard this unsaved lot conversation?','हा न जतन केलेला लॉट संवाद रद्द करायचा?')))return;resetConversation();openAssistant()};
-$('#handsfree').onclick=()=>{handsfree=!handsfree;$('#handsfree').setAttribute('aria-pressed',String(handsfree));chrome();if(handsfree&&!document.querySelector('.avatar.speaking'))listen();if(!handsfree&&sr)sr.abort()};
-$('#lang-toggle').onclick=()=>{lang=lang==='en'?'mr':'en';localStorage.setItem('fp2_lang',lang);stopSpeech();render();if(assistantOpen)respond(L('English selected. How can I help?','मराठी निवडली. मी कशी मदत करू?'))};
+$('#handsfree').onclick=()=>{handsfree=!handsfree;$('#handsfree').setAttribute('aria-pressed',String(handsfree));chrome();if(handsfree&&!voicePending&&!document.querySelector('.avatar.speaking'))listen();if(!handsfree&&sr)sr.abort()};
+$('#lang-toggle').onclick=()=>{lang=lang==='en'?'mr':'en';localStorage.setItem('fp2_lang',lang);try{window.FarmVoice?.setLanguage(lang)}catch{}stopSpeech();render();if(assistantOpen)respond(L('English selected. How can I help?','मराठी निवडली. मी कशी मदत करू?'))};
 function listen(){
  if(busy||listening||!assistantOpen)return;stopSpeech();voiceState('listening');listening=true;
  if(window.FarmVoice){try{window.FarmVoice.listen(lang);return}catch{}}
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR){listening=false;voiceState('idle');toast(L('Speech unavailable. Please type.','आवाज ओळख उपलब्ध नाही. लिहा.'));return}
  sr=new SR();sr.lang=lang==='mr'?'mr-IN':'en-IN';sr.interimResults=false;sr.continuous=false;
- sr.onresult=e=>{listening=false;handleChat(e.results[0][0].transcript)};sr.onerror=()=>{listening=false;handsfree=false;$('#handsfree').setAttribute('aria-pressed','false');chrome();voiceState('idle')};sr.onend=()=>{listening=false;if(!busy&&!document.querySelector('.avatar.speaking'))voiceState('idle')};
+ sr.onresult=e=>{listening=false;handleChat(e.results[0][0].transcript)};sr.onerror=()=>{listening=false;handsfree=false;$('#handsfree').setAttribute('aria-pressed','false');chrome();voiceState('idle')};sr.onend=()=>{listening=false;if(!busy&&!voicePending&&!document.querySelector('.avatar.speaking'))voiceState('idle')};
  try{sr.start()}catch{listening=false;voiceState('idle')}
 }
-window.farmpikNative=(type,value)=>{if(type==='speech'){listening=false;if(assistantOpen&&value)handleChat(value)}else if(type==='speechError'){listening=false;handsfree=false;$('#handsfree').setAttribute('aria-pressed','false');chrome();voiceState('idle');if(value)toast(value)}else if(type==='ttsDone'){if(!listening)finished()}};
+window.farmpikNative=(type,value)=>{if(type==='speech'){listening=false;if(assistantOpen&&value)handleChat(value)}else if(type==='speechError'){listening=false;handsfree=false;$('#handsfree').setAttribute('aria-pressed','false');chrome();voiceState('idle');if(value)toast(value)}else if(type==='ttsDone'){if(!listening&&nativeGeneration===value)finished()}else if(type==='ttsError'){if(nativeGeneration===value)voiceUnavailable(speechGen)}};
 $('#mic').onclick=listen;$('#chat-form').onsubmit=e=>{e.preventDefault();let v=$('#chat-text').value.trim();if(v){$('#chat-text').value='';handleChat(v)}};
 const norm=s=>String(s).trim().toLowerCase().replace(/[०-९]/g,c=>'०१२३४५६७८९'.indexOf(c));
 const yes=t=>/^(yes|confirm|save|हो|होय|निश्चित करा|बरोबर|ठीक आहे|जतन करा)$/i.test(norm(t));
@@ -202,7 +282,7 @@ const lotSteps=[
 ];
 function choices(html=''){$('#chat-actions').innerHTML=html+btn('Cancel','रद्द करा','data-action="chat-cancel"','secondary')}
 function startLot(t){
- if(!requireLogin('newlot')){respond(L('Please sign in first, then ask me to create a lot.','आधी लॉग इन करा, नंतर लॉट तयार करायला सांगा.'));return}
+ if(!requireLogin('newlot')){respond(L('Please sign in first, then ask me to create a lot.','आधी लॉग इन करा, नंतर लॉट तयार करायला सांगा.'));$('#chat-actions').innerHTML=btn('Sign in','लॉग इन','data-action="chat-login"','secondary');return}
  if(session.user.role==='buyer'){respond(L('A farmer or FPO account can create a sale lot.','शेतकरी किंवा FPO खाते लॉट तयार करू शकते.'));return}
  let u=session.user;flow={data:{district:u.district||undefined,village:u.village||undefined,taluka:u.taluka||'',variety:'',grade:''},confirm:false};
  let crop=findCrop(t),q=numberFromSpeech(t),unit=findUnit(t);if(crop)flow.data.crop=crop.key;if(q&&unit){flow.data.quantity=q;flow.data.unit=unit}advance();
@@ -215,8 +295,15 @@ function advance(){
 }
 async function continueLot(t){
  if(/^(cancel|stop|रद्द|थांब)$/i.test(norm(t))){flow=null;$('#chat-actions').innerHTML='';respond(L('Cancelled.','रद्द केले.'));return}
+ if(flow.publishId){
+  if(no(t)||/^(later|keep draft|नंतर|मसुदा)$/i.test(norm(t))){flow=null;$('#chat-actions').innerHTML='';respond(L('Your lot remains saved as a draft.','तुमचा लॉट मसुदा म्हणून जतन आहे.'));return}
+  if(!yes(t)&&!/^(publish|publish lot|प्रकाशित करा|लॉट प्रकाशित करा)$/i.test(norm(t))){respond(L('Say publish to make the lot visible to buyers, or later to keep the draft.','लॉट खरेदीदारांना दाखवण्यासाठी प्रकाशित करा, किंवा नंतर म्हणा.'));return}
+  const id=flow.publishId;
+  try{await api('/api/lots/'+id+'/publish','POST');flow=null;$('#chat-actions').innerHTML='';go('lots');respond(L('Your lot is published and visible to buyers.','तुमचा लॉट प्रकाशित झाला आहे आणि खरेदीदारांना दिसेल.'))}
+  catch(e){flow=null;$('#chat-actions').innerHTML='';go('lots');respond(L('Publication was not confirmed. Check My Lots before retrying. ','प्रकाशन निश्चित झाले नाही. पुन्हा प्रयत्नापूर्वी माझे लॉट तपासा. ')+e.message)}return;
+ }
  if(flow.confirm){if(!yes(t)){respond(L('Say confirm to save, or cancel.','जतन करण्यासाठी निश्चित करा किंवा रद्द करा.'));return}
-  try{await api('/api/lots','POST',flow.data);flow=null;$('#chat-actions').innerHTML='';go('lots');respond(L('Your draft lot is saved. You can review it and publish when ready.','तुमचा मसुदा लॉट जतन झाला. तपासून प्रकाशित करा.'))}catch(e){flow=null;$('#chat-actions').innerHTML='';respond(L('The server did not confirm the draft. Check My Lots before retrying. ','सर्व्हरने मसुदा निश्चित केला नाही. पुन्हा प्रयत्नापूर्वी माझे लॉट तपासा. ')+e.message)}return}
+  try{const draft=await api('/api/lots','POST',flow.data);flow={publishId:draft.id};go('lots');respond(L('Your draft lot is saved. Say publish to make it visible to buyers now, or later to keep it as a draft.','तुमचा मसुदा लॉट जतन झाला. खरेदीदारांना दिसण्यासाठी प्रकाशित करा म्हणा, किंवा मसुदा ठेवण्यासाठी नंतर म्हणा.'));choices(btn('Publish now','आता प्रकाशित करा','data-action="chat-choice" data-value="publish"')+btn('Keep draft','मसुदा ठेवा','data-action="chat-choice" data-value="later"','secondary'))}catch(e){flow=null;$('#chat-actions').innerHTML='';respond(L('The server did not confirm the draft. Check My Lots before retrying. ','सर्व्हरने मसुदा निश्चित केला नाही. पुन्हा प्रयत्नापूर्वी माझे लॉट तपासा. ')+e.message)}return}
  let k=flow.step,d=flow.data,v=null;
  if(k==='crop'){let crop=findCrop(t);v=crop?.key}
  else if(k==='quantity'){v=numberFromSpeech(t);let u=findUnit(t);if(u)d.unit=u}
@@ -247,8 +334,17 @@ async function handleChat(text){
   }
   respond(a.reply,a.items||[]);
  }catch(e){if(epoch===aiEpoch)respond(e.message)}
- finally{busy=false;$('#mic').disabled=false;$('#new-chat').disabled=false;if(!document.querySelector('.avatar.speaking'))voiceState('idle')}
+ finally{busy=false;$('#mic').disabled=false;$('#new-chat').disabled=false;if(!lastSpeech&&!voicePending&&!document.querySelector('.avatar.speaking'))voiceState('idle')}
 }
+try{illustratedCrops=new Set(await (await fetch('/brand/crops.json')).json())}catch{}
 try{cropList=await api('/api/crops')}catch{cropList=[{key:'onion',en:'Onion',mr:'कांदा'},{key:'wheat',en:'Wheat',mr:'गहू'}]}
 if(session){try{const u=await api('/api/me');saveSession({...session,user:u})}catch{}}
-render();
+const initialModule=entry.get('module'), initialTab=entry.get('tab');
+if(['listings','demands','offers'].includes(initialTab))marketTab=initialTab;
+if(initialModule==='assistant'){render();openAssistant();}
+else if(Object.hasOwn(titles,initialModule)){
+ if(['newlot','lots','offers','requirement','marketplace'].includes(initialModule)&&!session)requireLogin(initialModule);
+ else if(initialModule==='newlot'&&session?.user.role==='buyer'){go('marketplace');toast(L('Use a farmer or FPO account to sell.','विक्रीसाठी शेतकरी किंवा FPO खाते वापरा.'))}
+ else if(initialModule==='requirement'&&session?.user.role==='farmer'){go('marketplace');toast(L('Use a buyer or FPO account.','खरेदीदार किंवा FPO खाते वापरा.'))}
+ else go(initialModule);
+}else render();
